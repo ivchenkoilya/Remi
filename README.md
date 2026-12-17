@@ -4,6 +4,16 @@
 
 [Скачать APK из GitHub Releases](https://github.com/ivchenkoilya/Remi/releases/download/v1.0.0/REMI_v1.0.0_BLUE_NEBULA.apk) · [Проверки](TESTING.md) · [История версии](CHANGELOG.md)
 
+[Опубликованная сборка](https://github.com/ivchenkoilya/Remi/releases/tag/v1.0.0) прошла [проверки GitHub Actions](https://github.com/ivchenkoilya/Remi/actions/runs/49950239061). Размер APK — 151 190 430 байт. Контрольная сумма SHA-256 доступна [отдельным файлом](https://github.com/ivchenkoilya/Remi/releases/download/v1.0.0/SHA256SUMS.txt).
+
+## Экраны приложения
+
+Снимки опубликованного APK с эмулятора Android 11. Пример имени и записи добавлены только в тестовом окружении.
+
+| Главный экран | Дела | Редактор |
+| --- | --- | --- |
+| ![Главный экран](docs/screens/01_Memory_Hub.png) | ![Дела](docs/screens/02_Agenda.png) | ![Редактор](docs/screens/03_Editor.png) |
+
 ## Первые пять минут
 
 1. Установи APK. Если Android спросит разрешение на установку, проверь источник и подпись. При смене подписи экспортируй данные в ZIP **до** удаления старой версии.
