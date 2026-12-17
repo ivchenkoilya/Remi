@@ -43,6 +43,10 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash scripts/smoke.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REMI-Screens
+          path: captures/
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release REMI v1.0.0 (test APK)')
     needs: verify

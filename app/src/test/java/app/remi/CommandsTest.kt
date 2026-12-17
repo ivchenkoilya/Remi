@@ -61,4 +61,29 @@ class CommandsTest {
         assertEquals(anchor,entry.anchor)
         assertEquals(anchor+7*86400000L,nextOccurrence(entry.anchor,7,anchor+900000))
     }
+    @Test fun clarifyMorning(){
+        val text=Commands.clarify("Завтра в восемь напомни про документы","утром")
+        checkTime(text,now.plusDays(1).withHour(8).withMinute(0).withSecond(0))
+    }
+    @Test fun clarifyMissingTime(){
+        val text=Commands.clarify("Напомни купить хлеб","через пятнадцать минут")
+        checkTime(text,now.plusMinutes(15))
+    }
+    @Test fun clarifyMissingSubject(){
+        val text=Commands.clarify("Напомни через 15 минут","вынести мусор")
+        assertEquals("вынести мусор",parse(text).text)
+    }
+    @Test fun halfHour()=checkTime("Через полчаса забрать посылку",now.plusMinutes(30))
+    @Test fun noGuessForAmbiguousRequest(){
+        val text=Commands.clarify("Завтра в восемь напомни о встрече","")
+        assertEquals(IntentType.CLARIFY,parse(text).type)
+    }
+    @Test fun recognizerVariants(){
+        for(s in listOf("эй риме напомни мне через пятнадцать минут позвонить маме",
+            "напомним мне через пятнадцать минут позвонить маме")){
+            val cmd=parse(s)
+            assertEquals("позвонить маме",cmd.text)
+            assertEquals(now.plusMinutes(15).toInstant().toEpochMilli(),cmd.at)
+        }
+    }
 }

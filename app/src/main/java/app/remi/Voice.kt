@@ -58,7 +58,7 @@ internal fun modelDir(c:Context,en:Boolean):File {
     File(dir,"ready").createNewFile()
     return dir
 }
-private fun saveWav(c:Context,pcm:ByteArray):String{
+internal fun saveWav(c:Context,pcm:ByteArray):String{
     val file=UUID.randomUUID().toString()+".wav"
     val buf=ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
     buf.put("RIFF".toByteArray()).putInt(36+pcm.size).put("WAVEfmt ".toByteArray())
@@ -161,9 +161,9 @@ class Voice:Service(){
         }
         VoiceBus.manual=false
     }
-    private suspend fun listen(mic:AudioRecord,rec:Recognizer,o:Options,keep:Boolean,bg:Boolean) {
+    private suspend fun listen(mic:AudioRecord,rec:Recognizer,o:Options,keep:Boolean,bg:Boolean,previous:String?=null) {
         var prompted=false
-        var pcm=ByteArrayOutputStream()
+        val pcm=ByteArrayOutputStream()
         val chunk=ByteArray(3200)
         rec.reset()
         VoiceBus.finish=false
@@ -189,7 +189,7 @@ class Voice:Service(){
             report(Phase.LISTENING,(text.toString()+partial).ifBlank {
                 if(keep) o.t("Запись · нажми, чтобы закончить","Recording · tap to finish") else o.t("Слушаю…","Listening…")
             },min(1f,level/28f))
-            if(bg && !prompted && count>=38400 && partial.isBlank() && text.isEmpty()){
+            if(bg && previous==null && !prompted && count>=38400 && partial.isBlank() && text.isEmpty()){
                 prompted=true
                 mic.stop()
                 speak(this,o.t("Слушаю","I'm listening"),o)
@@ -201,14 +201,29 @@ class Voice:Service(){
         report(Phase.PROCESSING,o.t("Распознаю…","Processing…"))
         pulse(Cue.STOP)
         text.append(JSONObject(rec.finalResult).optString("text"))
-        val raw=text.toString().trim()
+        val response=text.toString().trim()
+        val raw=if(previous==null) response else Commands.clarify(previous,response)
+        if(previous!=null && response.lowercase() in listOf("отмена","отмени","cancel","stop")){
+            report(Phase.IDLE)
+            return
+        }
         val cmd=if(keep) Command(IntentType.NOTE,raw.ifBlank { o.t("Голосовая запись","Voice note") },category=Commands.classify(raw))
             else Commands.parse(raw,en=o.english)
-        val restricted=bg && (o.lock || hidden(this,o)) && cmd.type in listOf(IntentType.TODAY,IntentType.FIND,IntentType.DONE,IntentType.SNOOZE)
+        val restricted=(bg || hidden(this,o)) && (o.lock || hidden(this,o)) && cmd.type in listOf(IntentType.TODAY,IntentType.FIND,IntentType.DONE,IntentType.SNOOZE)
         val reply=if(restricted) o.t("Сначала разблокируй телефон","Please unlock your phone first")
             else store().perform(cmd,raw,if(keep) saveWav(this,pcm.toByteArray()) else "")
         val error=cmd.type==IntentType.CLARIFY || restricted
-        if(cmd.type==IntentType.CLARIFY && raw.isNotBlank()) VoiceBus.results.value=cmd
+        if(cmd.type==IntentType.CLARIFY && raw.isNotBlank()) {
+            if(previous==null && o.speak && !VoiceBus.finish){
+                report(Phase.PROCESSING,cmd.question)
+                speak(this,cmd.question,o)
+                currentCoroutineContext().ensureActive()
+                mic.startRecording()
+                listen(mic,rec,o,false,bg,raw)
+                return
+            }
+            VoiceBus.results.value=cmd
+        }
         pulse(if(error) Cue.ERROR else Cue.SAVE)
         report(if(error) Phase.ERROR else Phase.SAVED,reply)
         speak(this,reply,o)

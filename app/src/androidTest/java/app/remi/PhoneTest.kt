@@ -85,4 +85,28 @@ class PhoneTest {
             android.util.Log.i("RemiTest","Scheduled alert id="+n.id+" at "+n.due)
         }
     }
+    @Test fun audioAndBackup(){
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("emptyEmulator")=="yes")
+        runBlocking {
+            s.ready.await()
+            require(s.dao.all().isEmpty())
+            val pcm=ByteArray(32000){index -> (index%13).toByte()}
+            val name=saveWav(context,pcm)
+            val note=s.save(Entry(title="Проверка аудио",audio=name,transcript="тест микрофона"))
+            s.change(note.id){it.copy(title="Голосовая заметка")}
+            val file=File(context.cacheDir,"qa.zip")
+            s.exportTo(android.net.Uri.fromFile(file))
+            s.importFrom(android.net.Uri.fromFile(file))
+            val restored=s.dao.all().single{it.id!=note.id}
+            assertEquals("Голосовая заметка",restored.title)
+            assertEquals(1,s.dao.history(restored.id).size)
+            assertTrue(restored.matches("микрофона"))
+            assertNotEquals(name,restored.audio)
+            val bytes=context.openFileInput(restored.audio).use{it.readBytes()}
+            assertEquals("RIFF",String(bytes.copyOfRange(0,4)))
+            assertArrayEquals(pcm,bytes.copyOfRange(44,bytes.size))
+            for(n in listOf(note,restored)){s.change(n.id){it.copy(status="trash")};s.purge(n.id)}
+            file.delete()
+        }
+    }
 }

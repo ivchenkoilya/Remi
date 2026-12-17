@@ -70,7 +70,11 @@ class MainActivity:ComponentActivity(){
         }
     }
     override fun onNewIntent(intent:Intent){super.onNewIntent(intent);request=intent}
-    override fun onResume(){super.onResume();resumed++}
+    override fun onResume(){
+        super.onResume()
+        resumed++
+        if(resumed>1) vm.run { ready.await(); reconcile() }
+    }
     override fun onStop(){super.onStop();if(vm.store.options.value.lock) unlocked=false}
     fun unlock(onSuccess:()->Unit){
         val o=vm.store.options.value
@@ -86,11 +90,22 @@ class MainActivity:ComponentActivity(){
     }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val bars=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle=bars,navigationBarStyle=bars)
+        val icon=android.widget.ImageView(this).apply {
+            setBackgroundColor(0xff050b18.toInt())
+            setImageResource(R.drawable.remi)
+            scaleType=android.widget.ImageView.ScaleType.CENTER
+        }
+        setContentView(icon)
         val store=vm.store
         if(savedInstanceState==null) request=intent
         lifecycleScope.launch {
             store.ready.await()
+            // Allow the native window to receive focus before composing the full dashboard.
+            val frame=CompletableDeferred<Unit>()
+            icon.postOnAnimation { frame.complete(Unit) }
+            frame.await()
             setContent {
                 val o by store.options.collectAsStateWithLifecycle()
                 LaunchedEffect(o.lock) {
@@ -149,7 +164,6 @@ class Router {
     val o=O
     LaunchedEffect(a.request) {
         val i=a.request ?: return@LaunchedEffect
-        a.request=null
         when(i.action) {
             "app.remi.add" -> nav.edit(Entry(mode=o.mode))
             "app.remi.listen" -> { nav.go("home");a.permission("listen") }
@@ -157,11 +171,12 @@ class Router {
             "app.remi.alert" -> store.dao.get(i.getStringExtra("entry") ?: "")?.let { if(it.active) nav.alert(it) }
             Intent.ACTION_SEND -> {
                 val text=i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty().take(50000)
-                val uri=if(i.type?.startsWith("image/")==true) i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) else null
+                val uri=if(i.type?.startsWith("image/")==true) androidx.core.content.IntentCompat.getParcelableExtra(i,Intent.EXTRA_STREAM,Uri::class.java) else null
                 val photo=if(uri!=null && uri.scheme=="content") runCatching { copyPhoto(a,uri) }.getOrDefault("") else ""
                 nav.edit(Entry(title=text.take(80),body=if(text.length>80) text else "",photo=photo,mode=o.mode))
             }
         }
+        if(a.request===i) a.request=null
     }
     LaunchedEffect(results){
         val cmd=results ?: return@LaunchedEffect
@@ -176,7 +191,7 @@ class Router {
         if(voice.phase in listOf(Phase.SAVED,Phase.ERROR)){
             if(nav.page!="home") a.toast(voice.text)
             delay(5500)
-            if(!VoiceBus.running.value) VoiceBus.ui.value=Feedback()
+            if(!VoiceBus.background.value) VoiceBus.ui.value=Feedback()
         }
     }
     BackHandler(nav.page!="home"){ nav.back() }
@@ -212,14 +227,17 @@ class Router {
         }
     }
     if(nav.showAdd) DialogPanel(o.t("Создать","Create"),{nav.showAdd=false}){
-        val options=listOf("note","task","list","alert","photo","audio","voice")
-        val labels=if(o.english) listOf("Text note","Task","Checklist","Reminder","Photo note","Audio note","Voice command")
-            else listOf("Заметка","Задача","Чек-лист","Напоминание","Заметка с фото","Аудиозаметка","Голосовая команда")
+        val options=listOf("note","task","list","alert","photo","audio","voice","command")
+        val labels=if(o.english) listOf("Text note","Task","Checklist","Reminder","Photo note","Audio note","Voice command","Type a command")
+            else listOf("Заметка","Задача","Чек-лист","Напоминание","Заметка с фото","Аудиозаметка","Голосовая команда","Команда текстом")
         options.forEachIndexed { i,type ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
                 nav.showAdd=false
                 a.pulse()
-                if(type=="audio"||type=="voice"){
+                if(type=="command") {
+                    nav.go("home")
+                    nav.voiceQuery=" "
+                } else if(type=="audio"||type=="voice"){
                     nav.go("home")
                     if(bg && type=="audio") a.toast(o.t("Сначала отключи фоновый режим","Stop wake mode first"))
                     else a.permission(if(type=="audio") "audio" else "listen")
@@ -228,7 +246,7 @@ class Router {
                     nav.edit(Entry(type=when(type){"alert"->"task";"photo"->"note";else->type},due=due,mode=o.mode))
                 }
             }.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
-                Glyph(listOf("note","check","calendar","alarm","photo","voice","mic")[i]);Text(labels[i],fontSize=17.sp)
+                Glyph(listOf("note","check","calendar","alarm","photo","voice","mic","edit")[i]);Text(labels[i],fontSize=17.sp)
             }
         }
     }
@@ -269,19 +287,24 @@ class Router {
                     fontWeight=FontWeight.SemiBold,fontSize=18.sp,lineHeight=24.sp,textAlign=TextAlign.Center,maxLines=4,
                     color=if(voice.phase==Phase.ERROR) Pink else White)
                 Spacer(Modifier.height(5.dp))
-                Text(if(voice.phase==Phase.IDLE) if(bg) voice.text else o.t("Просто скажи. Я запомню","Just say it. I’ll remember")
-                    else o.t("Коснись сферы, чтобы закончить","Tap the orb to finish"),
+                Text(when(voice.phase) {
+                    Phase.IDLE -> if(bg) voice.text else o.t("Просто скажи. Я запомню","Just say it. I’ll remember")
+                    Phase.LISTENING -> o.t("Коснись сферы, чтобы закончить","Tap the orb to finish")
+                    Phase.ERROR -> o.t("Попробуй ещё раз","Try again")
+                    else -> "REMI"
+                },
                     fontSize=14.sp,color=Sky,textAlign=TextAlign.Center)
                 Spacer(Modifier.height(8.dp))
             }
         }
-        if(nav.voiceQuery.isNotBlank()) item {
+        if(nav.voiceQuery.isNotEmpty()) item {
             Glass {
-                Field(nav.voiceQuery,o.t("Уточни команду","Clarify your command"),2){nav.voiceQuery=it}
+                Field(nav.voiceQuery.trimStart(),o.t("Команда для Реми","Command for Remi"),2){nav.voiceQuery=it.ifEmpty{" "}}
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                     Tag(o.t("Отмена","Cancel")){nav.voiceQuery=""}
                     Tag(o.t("Выполнить","Run"),true){
-                        val raw=nav.voiceQuery
+                        val raw=nav.voiceQuery.trim()
+                        if(!canNotify(a)) a.permission()
                         a.vm.run {
                             val cmd=Commands.parse(raw,en=o.english)
                             val reply=perform(cmd,raw)

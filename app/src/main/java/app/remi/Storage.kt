@@ -62,7 +62,7 @@ interface Notes {
 abstract class Memory:RoomDatabase(){abstract fun notes():Notes}
 
 data class Options(
-    val english:Boolean=Locale.getDefault().language!="ru", val recognitionEnglish:Boolean=english,
+    val english:Boolean=Locale.getDefault().language=="en", val recognitionEnglish:Boolean=english,
     val name:String="", val calm:Boolean=false, val stars:Boolean=true, val strength:Int=2,
     val pattern:Int=0, val mode:Int=1, val hide:Boolean=true, val lock:Boolean=false,
     val speak:Boolean=true, val voice:String="", val muted:List<Int> = emptyList(),
@@ -75,6 +75,8 @@ data class Options(
         else listOf("Уведомление","Мелодия","Голос","Вибрация","До подтверждения")
     fun priorities()=if(english) listOf("Low","Normal","High","Urgent") else listOf("Низкий","Обычный","Высокий","Срочный")
 }
+enum class Feature { CORE, EXTRA_THEMES, ADVANCED_AUTOMATION, EXTRA_VOICES, CLOUD_SYNC }
+fun Options.includes(feature:Feature)=feature==Feature.CORE || pro
 private val Context.settings by preferencesDataStore("remi")
 val gson=Gson()
 fun Context.store()=(applicationContext as RemiApp).store
@@ -101,17 +103,17 @@ class Repair(c:Context,p:WorkerParameters):CoroutineWorker(c,p){
     }
 }
 @Singleton
-class Store @Inject constructor(@ApplicationContext val ctx:Context){
+class Store @Inject constructor(@param:ApplicationContext val ctx:Context){
     val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
-    val db=Room.databaseBuilder(ctx,Memory::class.java,"memory.db").build()
-    val dao=db.notes()
+    val db by lazy { Room.databaseBuilder(ctx,Memory::class.java,"memory.db").build() }
+    val dao by lazy { db.notes() }
     val options=MutableStateFlow(Options())
     val ready=CompletableDeferred<Unit>()
     private val key=stringPreferencesKey("settings")
     val mutex=Mutex()
     private val configLock=Mutex()
     val message=MutableSharedFlow<String>(extraBufferCapacity=8)
-    val folders=dao.folders().map { overrides -> (presets+overrides).associateBy { it.id }.values.toList() }
+    val folders by lazy { dao.folders().map { overrides -> (presets+overrides).associateBy { it.id }.values.toList() } }
     init {
         scope.launch {
             options.value=runCatching { ctx.settings.data.first()[key]?.let { gson.fromJson(it,Options::class.java) } }.getOrNull() ?: Options()
@@ -191,7 +193,7 @@ class Store @Inject constructor(@ApplicationContext val ctx:Context){
         }
         val list=cmd.type==IntentType.LIST
         val content=cmd.text
-        val n=Entry(title=if(list) t("Покупки","Shopping") else content.lineSequence().first().take(100),
+        val n=Entry(title=if(list) t("Покупки","Shopping") else content.lineSequence().first().take(100).replaceFirstChar { it.uppercase() },
             body=when { list -> content.lines().joinToString("\n") { "[ ] "+it }
                 content.length>100 || '\n' in content -> content
                 else -> "" },
@@ -202,7 +204,12 @@ class Store @Inject constructor(@ApplicationContext val ctx:Context){
         return if(n.due>0) when {
             !canNotify(ctx) -> t("Сохранено. Включи уведомления","Saved. Enable notifications")
             !exact(ctx) -> t("Сохранено. Разреши точные сигналы","Saved. Allow exact alarms")
-            else -> t("Хорошо, напомню ","I'll remind you ")+o.date(n.due,"d MMMM, HH:mm")
+            else -> {
+                val minutes=(n.due-System.currentTimeMillis()+30000)/60000
+                if(minutes==15L && Regex("через|in ",RegexOption.IGNORE_CASE).containsMatchIn(raw))
+                    t("Хорошо, напомню через 15 минут","I'll remind you in fifteen minutes")
+                else t("Хорошо, напомню ","I'll remind you ")+o.date(n.due,"d MMMM, HH:mm")
+            }
         } else t("Запомнила","Saved")
     }
 }
@@ -217,8 +224,8 @@ fun Entry.snooze(at:Long)=copy(due=at,fired=false)
 @HiltViewModel
 class HubModel @Inject constructor(val store:Store):ViewModel(){
     val router=Router()
-    val entries=store.dao.observe().stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),emptyList())
-    val folders=store.folders.stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),presets)
+    val entries=flow { emitAll(store.dao.observe()) }.flowOn(Dispatchers.IO).stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),emptyList())
+    val folders=flow { emitAll(store.folders) }.flowOn(Dispatchers.IO).stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),presets)
     fun run(block:suspend Store.()->Unit) {
         store.scope.launch {
             try { store.block() }

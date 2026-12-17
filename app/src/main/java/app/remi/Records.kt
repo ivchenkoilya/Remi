@@ -261,7 +261,7 @@ suspend fun copyPhoto(c:Context,uri:Uri):String=withContext(Dispatchers.IO){
     Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally,
         verticalArrangement=Arrangement.spacedBy(18.dp)){
         PageTitle(o.t("Напоминание","Reminder"),nav){Tap("edit",o.t("Изменить","Edit")){nav.edit(n)}}
-        Orb(Feedback(if(n.fired) Phase.WAKING else Phase.IDLE)){a.stopService(Intent(a,Ring::class.java))}
+        Orb(Feedback(if(n.fired) Phase.WAKING else Phase.IDLE)){if(n.fired) a.stopService(Intent(a,Ring::class.java)) else nav.edit(n)}
         Text(countdown(n.due-now,o),fontSize=36.sp,fontWeight=FontWeight.Light,color=Sky)
         Text(n.title,fontSize=24.sp,textAlign=TextAlign.Center,fontWeight=FontWeight.SemiBold)
         Text(o.date(n.due,"EEEE, d MMMM · HH:mm"),color=Muted)

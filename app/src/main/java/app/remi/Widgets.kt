@@ -2,7 +2,7 @@ package app.remi
 
 import android.appwidget.*
 import android.content.*
-import android.os.Build
+import androidx.core.service.quicksettings.*
 import android.service.quicksettings.TileService
 import android.widget.RemoteViews
 import kotlinx.coroutines.launch
@@ -10,8 +10,8 @@ import kotlinx.coroutines.launch
 class VoiceTile:TileService(){
     override fun onClick(){
         super.onClick()
-        if(Build.VERSION.SDK_INT>=34) startActivityAndCollapse(openPage(this,"listen"))
-        else @Suppress("DEPRECATION") startActivityAndCollapse(launchIntent(this,"listen"))
+        TileServiceCompat.startActivityAndCollapse(this,PendingIntentActivityWrapper(
+            this,0,launchIntent(this,"listen"),android.app.PendingIntent.FLAG_UPDATE_CURRENT,false))
     }
 }
 open class RemiWidget:AppWidgetProvider(){

@@ -28,15 +28,32 @@ object Commands {
     private val period = Regex("""\b(?:this |in the )?(утром|утра|вечером|вечера|ночи|дня|morning|evening|am|pm)\b""")
     private val time = Regex("""(?:\b(?:в|к|at) |(?=\b\d{1,2}:\d\d\b))(\d{1,2})(?:[:. ](\d{2}))?(?: час(?:а|ов)?)?\b""")
     private val delay = Regex("""\b(?:через|на|in|for)\s+(?:(\d{1,5}|an?|полтора)\s+)?(минут[уы]?|мин|час(?:а|ов)?|день|дня|дней|minutes?|hours?|days?)\b""")
-    private val remind = Regex("""\b(?:напомни(?:ть)?(?: мне)?|поставь (?:таймер|напоминание)|remind me(?: to)?|set a timer)\b""")
+    private val remind = Regex("""\b(?:напомни(?:ть|м)?(?: мне)?|поставь (?:таймер|напоминание)|remind me(?: to)?|set a timer)\b""")
     private val prefix = Regex("""^(?:пожалуйста |please )?(?:запиши|запомни|сохрани|добавь|note|remember|write down|save)(?: мне)?(?: заметку| a note)?\b[ :,-]*""")
     private val categories = listOf("важн|important","работ|заказ|станок|проект|work|order|project","мам|семь[яе]|личн|mom|family",
         "купить|магазин|покуп|buy|shopping","иде[ияю]|мысль|idea","учеб|лекци|диплом|экзамен|study|exam",
         "оплат|банк|счет|рубл|деньги|pay|finance|bank","встреч|созвон|meeting")
     fun classify(s:String) = categories.indexOfFirst { Regex(it).containsMatchIn(s.lowercase().replace('ё','е')) }.let { if(it<0) 8 else it }
+    fun clarify(original:String,answer:String):String {
+        val reply=answer.trim().lowercase()
+        if(reply.isEmpty()) return original
+        if(remind.containsMatchIn(reply)) return reply
+        val normalized=numbers(original.lowercase())
+        if(Regex("""^(утром|утра|вечером|вечера|am|pm|in the morning|in the evening)$""").matches(reply)){
+            if(time.containsMatchIn(normalized)) return normalized+" "+reply
+        }
+        if(time.containsMatchIn(numbers(reply)) || delay.containsMatchIn(numbers(reply))){
+            var body=time.replace(period.replace(normalized," "), " ")
+            if(date.containsMatchIn(reply)||weekday.containsMatchIn(reply)||delay.containsMatchIn(numbers(reply))) {
+                body=date.replace(weekday.replace(body," "), " ")
+            }
+            return (body+" "+reply).replace(Regex("""\s+""")," ").trim()
+        }
+        return original+" "+reply
+    }
     fun parse(input:String, now:ZonedDateTime = ZonedDateTime.now(), en:Boolean=false):Command {
         fun ask(ru:String, english:String) = Command(IntentType.CLARIFY, input, question=if(en) english else ru)
-        val raw=input.trim().trimEnd('.', '?', '!').replace(Regex("""^(?:эй[, ]+р[еэ]ми|hey[, ]+rem[iy])[,! ]*""",RegexOption.IGNORE_CASE),"")
+        val raw=input.trim().trimEnd('.', '?', '!').replace(Regex("""^(?:эй[, ]+(?:р[еэ]ми|риме)|hey[, ]+rem[iy])[,! ]*""",RegexOption.IGNORE_CASE),"")
         val src=raw.lowercase().replace('ё','е').replace(Regex("""[,;!]\s*""")," ").trim()
         if(src.isBlank()) return ask("Что записать?","What should I save?")
         if(Regex("""^(я (?:уже )?сделал[а]?|готово|выполнено|done|i did it|mark as done)$""").matches(src)) return Command(IntentType.DONE)
@@ -55,10 +72,10 @@ object Commands {
             else -> 1 }
         val cat=classify(src)
         if(prefix.containsMatchIn(src) && !remind.containsMatchIn(src)) {
-            val body=raw.drop(prefix.find(src)!!.value.length).trim()
+            val body=raw.drop(prefix.find(src)!!.value.length).trim().trimStart(':',',',' ').trim()
             return if(body.isBlank()) ask("Что записать?","What should I save?") else Command(IntentType.NOTE,body,priority=p,category=cat)
         }
-        val s=numbers(src)
+        val s=numbers(src).replace("через полчаса","через 30 минут").replace("in half an hour","in 30 minutes")
         val rel=delay.find(s)
         val snooze=Regex("^(отложи|перенеси|snooze|postpone)").containsMatchIn(s)
         val wd=weekday.find(s)
@@ -68,6 +85,8 @@ object Commands {
         val daily=Regex("""\b(каждый день|daily|every day)\b""")
         val scheduled=remind.containsMatchIn(s)||snooze||rel!=null||wd!=null||dt!=null||tm!=null||daily.containsMatchIn(s)
         if(!scheduled) {
+            if(Regex("^(напомни|поставь напоминание|remind|set a reminder)").containsMatchIn(src))
+                return ask("Уточни, когда и о чём напомнить","When and what should I remind you about?")
             if(Regex("^(купить|купи|список покупок|buy|shopping list)\\b").containsMatchIn(src)) {
                 val items=raw.substringAfter(" ", "").replace(Regex("^покупок:? |^list:? "),"")
                     .split(Regex("""\s*(?:,|;|\bи\b|\band\b)\s*""")).filter { it.isNotBlank() }
@@ -86,6 +105,7 @@ object Commands {
             rel!=null -> {
                 val amount=rel.groupValues[1]
                 val unit=rel.groupValues[2]
+                if(amount=="полтора" && unit!="часа") return query
                 if(amount.isEmpty() && unit !in listOf("час","минуту","день","hour","minute","day")) return query
                 val count=amount.toLongOrNull() ?: 1L
                 if(count<=0 || count>10000) return query

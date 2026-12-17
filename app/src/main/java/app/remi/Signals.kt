@@ -77,8 +77,8 @@ fun notifyEntry(c:Context,n:Entry,play:Boolean) {
     val o=c.store().options.value
     val sound=play && n.mode!=0 && n.mode!=3 && Cue.ALERT.ordinal !in o.muted
     val vibrate=play && o.strength>0 && n.mode!=0
-    val loop=sound && n.mode==4
-    val channel="remi_${n.mode}_${sound}_${vibrate}_${o.pattern}_${play}"
+    val loop=sound && n.mode==4 && exact(c)
+    val channel="remi_${n.mode}_${loop}_${sound}_${vibrate}_${o.pattern}_${play}"
     val nm=c.notices()
     nm.createNotificationChannel(NotificationChannel(channel,o.modeNames()[n.mode],NotificationManager.IMPORTANCE_HIGH).apply {
         setSound(if(sound && !loop) Uri.parse("android.resource://"+c.packageName+"/raw/alert") else null,alarmAttributes)
@@ -98,11 +98,15 @@ fun notifyEntry(c:Context,n:Entry,play:Boolean) {
         b.addAction(0,"+5 "+o.t("мин","min"),event(c,n,"5"))
         b.addAction(0,"+15 "+o.t("мин","min"),event(c,n,"15"))
     }
-    nm.notify(n.id,800,b.build())
+    val notification=b.build()
+    if(sound && n.mode==4 && !loop) notification.flags=notification.flags or Notification.FLAG_INSISTENT
+    nm.notify(n.id,800,notification)
     if(loop) runCatching {
         c.startForegroundService(Intent(c,Ring::class.java).putExtra("id",n.id).putExtra("channel",channel))
-    }.onFailure { nm.notify(n.id,800,b.setOngoing(false).build().apply { flags=flags or Notification.FLAG_INSISTENT })
-        notifyEntry(c,n.copy(mode=1),true) }
+    }.onFailure {
+        nm.cancel(n.id,800)
+        notifyEntry(c,n.copy(mode=1),true)
+    }
     if(n.mode==2 && play) {
         c.store().scope.launch {
             if(sound) delay(2700)
@@ -146,7 +150,11 @@ class AlarmEvents:BroadcastReceiver(){
                 val id=i.data?.lastPathSegment.orEmpty()
                 val due=i.getLongExtra("due",0)
                 when(i.action) {
-                    "fire" -> s.fire(id,due)
+                    "fire" -> {
+                        s.fire(id,due)
+                        // Keep the receiver's process alive for the beginning of offline TTS.
+                        if (s.dao.get(id)?.mode==2) delay(6500)
+                    }
                     "silence" -> c.stopService(Intent(c,Ring::class.java))
                     "5","15","done" -> if(!s.options.value.lock) s.change(id) {
                         if(!it.fired || it.due!=due) it else if(i.action=="done") it.complete()
