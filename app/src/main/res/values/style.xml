@@ -1,0 +1,7 @@
+<resources><style name="Remi" parent="android:style/Theme.Material.NoActionBar">
+    <item name="android:fontFamily">sans</item>
+    <item name="android:windowBackground">#050B18</item>
+    <item name="android:statusBarColor">#050B18</item>
+    <item name="android:navigationBarColor">#050B18</item>
+    <item name="android:colorAccent">#6EC9FF</item>
+</style></resources>

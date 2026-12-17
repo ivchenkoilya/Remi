@@ -1,0 +1,5 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="quick" android:icon="@drawable/remi" android:shortcutShortLabel="@string/quick"><intent android:action="app.remi.add" android:targetPackage="app.remi.nebula" android:targetClass="app.remi.MainActivity"/></shortcut>
+  <shortcut android:shortcutId="talk" android:icon="@drawable/remi" android:shortcutShortLabel="@string/talk"><intent android:action="app.remi.listen" android:targetPackage="app.remi.nebula" android:targetClass="app.remi.MainActivity"/></shortcut>
+  <shortcut android:shortcutId="list" android:icon="@drawable/remi" android:shortcutShortLabel="@string/list"><intent android:action="app.remi.agenda" android:targetPackage="app.remi.nebula" android:targetClass="app.remi.MainActivity"/></shortcut>
+</shortcuts>

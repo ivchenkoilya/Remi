@@ -1,0 +1,6 @@
+<resources>
+    <string name="next">Напоминание</string>
+    <string name="quick">Новая заметка</string>
+    <string name="list">Список дел</string>
+    <string name="talk">Голос REMI</string>
+</resources>

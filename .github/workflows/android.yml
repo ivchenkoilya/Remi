@@ -1,0 +1,61 @@
+name: Android
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare offline speech models and sounds
+        run: python3 scripts/assets.py
+      - name: Compile and run regression tests
+        run: |
+          ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest
+          cp app/build/outputs/apk/debug/app-debug.apk REMI_v1.0.0_BLUE_NEBULA.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose REMI_v1.0.0_BLUE_NEBULA.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REMI-Android
+          path: REMI_v1.0.0_BLUE_NEBULA.apk
+          compression-level: 0
+      - name: Enable KVM on hosted runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android 11 install and database smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          disable-animations: true
+          script: bash scripts/smoke.sh
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release REMI v1.0.0 (test APK)')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: REMI-Android
+      - name: Publish the tested APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum REMI_v1.0.0_BLUE_NEBULA.apk > SHA256SUMS.txt
+          gh release create v1.0.0 REMI_v1.0.0_BLUE_NEBULA.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "REMI 1.0.0 · Blue Nebula" --notes "Устанавливаемая тестовая сборка Android 11+. Подпись Android Debug. Включены обе офлайн-модели Vosk. Перед заменой другой сборки экспортируйте ZIP. Фоновая активация экспериментальная. См. README и TESTING.md."
